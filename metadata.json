@@ -1,0 +1,6 @@
+{
+  "name": "The Last Mile",
+  "description": "An atmospheric 3D solo RV road trip adventure across five scenic biomes with interactive camping, roadside stories, photography mode, and cloud save.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

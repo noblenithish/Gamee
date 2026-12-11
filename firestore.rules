@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidBiome(biome) {
+      return biome is string &&
+        biome in ['PINEWOOD_VALLEY', 'SUNCREST_PASS', 'AMBER_COAST', 'RED_MESA', 'HOMEWARD_HOLLOW'];
+    }
+
+    function isValidWeather(weather) {
+      return weather is string &&
+        weather in ['CLEAR', 'MISTY', 'OVERCAST', 'RAIN', 'STORM'];
+    }
+
+    function isValidQuality(quality) {
+      return quality is string &&
+        quality in ['LOW', 'MEDIUM', 'HIGH'];
+    }
+
+    function isValidControlScheme(scheme) {
+      return scheme is string &&
+        scheme in ['WHEEL', 'BUTTONS', 'TILT'];
+    }
+
+    function isValidFilterStyle(style) {
+      return style is string &&
+        style in ['NATURAL', 'GOLDEN_FILM', 'VINTAGE_35MM', 'DUSK_MONO'];
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidJourneySave(data, userId) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        data.userId == userId &&
+        data.userId.size() <= 128 &&
+        data.routeProgressMiles is number &&
+        data.routeProgressMiles >= 0 &&
+        data.routeProgressMiles <= 200 &&
+        isValidBiome(data.currentBiomeId) &&
+        data.fuelLevel is number &&
+        data.fuelLevel >= 0 &&
+        data.fuelLevel <= 100 &&
+        data.vehicleCondition is number &&
+        data.vehicleCondition >= 0 &&
+        data.vehicleCondition <= 100 &&
+        data.tyreCondition is number &&
+        data.tyreCondition >= 0 &&
+        data.tyreCondition <= 100 &&
+        data.adrianCalm is number &&
+        data.adrianCalm >= 0 &&
+        data.adrianCalm <= 100 &&
+        data.timeOfDayHours is number &&
+        data.timeOfDayHours >= 0 &&
+        data.timeOfDayHours <= 24 &&
+        data.dayNumber is int &&
+        data.dayNumber >= 1 &&
+        data.dayNumber <= 9999 &&
+        isValidWeather(data.weatherType) &&
+        data.interiorLightsOn is bool &&
+        data.headlightsOn is bool &&
+        data.radioStationIndex is int &&
+        data.radioStationIndex >= 0 &&
+        data.radioStationIndex <= 10 &&
+        isBoundedStringList(data.discoveredJournalIds, 30) &&
+        isBoundedStringList(data.completedEventIds, 30) &&
+        isBoundedStringList(data.collectedKeepsakes, 30) &&
+        isValidQuality(data.graphicsQuality) &&
+        isValidControlScheme(data.controlScheme) &&
+        data.journeyCompleted is bool &&
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time &&
+        data.updatedAt is timestamp &&
+        data.updatedAt <= request.time;
+    }
+
+    function isValidJourneyPostcard(data, userId) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        data.userId == userId &&
+        data.userId.size() <= 128 &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 80 &&
+        data.caption is string &&
+        data.caption.size() <= 240 &&
+        isValidBiome(data.biomeId) &&
+        data.timeOfDayLabel is string &&
+        data.timeOfDayLabel.size() >= 1 &&
+        data.timeOfDayLabel.size() <= 32 &&
+        data.weatherLabel is string &&
+        data.weatherLabel.size() >= 1 &&
+        data.weatherLabel.size() <= 32 &&
+        isValidFilterStyle(data.filterStyle) &&
+        data.mileMarker is number &&
+        data.mileMarker >= 0 &&
+        data.mileMarker <= 200 &&
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time;
+    }
+
+    match /users/{userId}/saves/{saveId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(saveId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(saveId) &&
+        incoming().keys().hasAll([
+          'userId', 'routeProgressMiles', 'currentBiomeId', 'fuelLevel',
+          'vehicleCondition', 'tyreCondition', 'adrianCalm', 'timeOfDayHours',
+          'dayNumber', 'weatherType', 'interiorLightsOn', 'headlightsOn',
+          'radioStationIndex', 'discoveredJournalIds', 'completedEventIds',
+          'collectedKeepsakes', 'graphicsQuality', 'controlScheme',
+          'journeyCompleted', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'routeProgressMiles', 'currentBiomeId', 'fuelLevel',
+          'vehicleCondition', 'tyreCondition', 'adrianCalm', 'timeOfDayHours',
+          'dayNumber', 'weatherType', 'interiorLightsOn', 'headlightsOn',
+          'radioStationIndex', 'discoveredJournalIds', 'completedEventIds',
+          'collectedKeepsakes', 'graphicsQuality', 'controlScheme',
+          'journeyCompleted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidJourneySave(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(saveId) &&
+        isValidJourneySave(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'routeProgressMiles', 'currentBiomeId', 'fuelLevel',
+          'vehicleCondition', 'tyreCondition', 'adrianCalm', 'timeOfDayHours',
+          'dayNumber', 'weatherType', 'interiorLightsOn', 'headlightsOn',
+          'radioStationIndex', 'discoveredJournalIds', 'completedEventIds',
+          'collectedKeepsakes', 'graphicsQuality', 'controlScheme',
+          'journeyCompleted', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(saveId);
+    }
+
+    match /users/{userId}/postcards/{postcardId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(postcardId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(postcardId) &&
+        incoming().keys().hasAll([
+          'userId', 'title', 'caption', 'biomeId', 'timeOfDayLabel',
+          'weatherLabel', 'filterStyle', 'mileMarker', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'title', 'caption', 'biomeId', 'timeOfDayLabel',
+          'weatherLabel', 'filterStyle', 'mileMarker', 'createdAt'
+        ]) &&
+        isValidJourneyPostcard(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidId(postcardId) &&
+        isValidJourneyPostcard(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption']);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(postcardId);
+    }
+  }
+}

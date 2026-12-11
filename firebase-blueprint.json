@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "JourneySave": {
+      "title": "JourneySave",
+      "description": "Persistent RV road trip journey progress, vehicle state, narrative discoveries, and player preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "routeProgressMiles": {
+          "type": "number",
+          "description": "Distance traveled along the 120-mile multi-biome route."
+        },
+        "currentBiomeId": {
+          "type": "string",
+          "enum": [
+            "PINEWOOD_VALLEY",
+            "SUNCREST_PASS",
+            "AMBER_COAST",
+            "RED_MESA",
+            "HOMEWARD_HOLLOW"
+          ],
+          "description": "Current active biome region."
+        },
+        "fuelLevel": {
+          "type": "number",
+          "description": "Remaining RV fuel percentage (0-100)."
+        },
+        "vehicleCondition": {
+          "type": "number",
+          "description": "Overall mechanical condition percentage (0-100)."
+        },
+        "tyreCondition": {
+          "type": "number",
+          "description": "Tyre integrity percentage (0-100)."
+        },
+        "adrianCalm": {
+          "type": "number",
+          "description": "Adrian's rest and peace of mind meter (0-100)."
+        },
+        "timeOfDayHours": {
+          "type": "number",
+          "description": "In-game 24-hour clock (0.0-24.0)."
+        },
+        "dayNumber": {
+          "type": "integer",
+          "description": "Current road trip day number."
+        },
+        "weatherType": {
+          "type": "string",
+          "enum": ["CLEAR", "MISTY", "OVERCAST", "RAIN", "STORM"],
+          "description": "Current atmospheric weather state."
+        },
+        "interiorLightsOn": {
+          "type": "boolean",
+          "description": "Whether the warm RV cabin lights are switched on."
+        },
+        "headlightsOn": {
+          "type": "boolean",
+          "description": "Whether the RV headlights are switched on."
+        },
+        "radioStationIndex": {
+          "type": "integer",
+          "description": "Selected radio station index."
+        },
+        "discoveredJournalIds": {
+          "type": "array",
+          "description": "List of unlocked father's journal entry IDs (max 30)."
+        },
+        "completedEventIds": {
+          "type": "array",
+          "description": "List of resolved roadside event IDs (max 30)."
+        },
+        "collectedKeepsakes": {
+          "type": "array",
+          "description": "List of collected father's keepsake IDs (max 30)."
+        },
+        "graphicsQuality": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH"],
+          "description": "Mobile rendering quality setting."
+        },
+        "controlScheme": {
+          "type": "string",
+          "enum": ["WHEEL", "BUTTONS", "TILT"],
+          "description": "Selected touch or tilt steering scheme."
+        },
+        "journeyCompleted": {
+          "type": "boolean",
+          "description": "Whether Adrian has reached home and finished the loop."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the journey was started (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest save (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "routeProgressMiles",
+        "currentBiomeId",
+        "fuelLevel",
+        "vehicleCondition",
+        "tyreCondition",
+        "adrianCalm",
+        "timeOfDayHours",
+        "dayNumber",
+        "weatherType",
+        "interiorLightsOn",
+        "headlightsOn",
+        "radioStationIndex",
+        "discoveredJournalIds",
+        "completedEventIds",
+        "collectedKeepsakes",
+        "graphicsQuality",
+        "controlScheme",
+        "journeyCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JourneyPostcard": {
+      "title": "JourneyPostcard",
+      "description": "A framed photography mode memory captured during Adrian's road trip.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short postcard title (1-80 chars)."
+        },
+        "caption": {
+          "type": "string",
+          "description": "Atmospheric caption or reflection (0-240 chars)."
+        },
+        "biomeId": {
+          "type": "string",
+          "enum": [
+            "PINEWOOD_VALLEY",
+            "SUNCREST_PASS",
+            "AMBER_COAST",
+            "RED_MESA",
+            "HOMEWARD_HOLLOW"
+          ],
+          "description": "Biome where the photo was captured."
+        },
+        "timeOfDayLabel": {
+          "type": "string",
+          "description": "Formatted time-of-day label (e.g., Golden Hour)."
+        },
+        "weatherLabel": {
+          "type": "string",
+          "description": "Formatted weather label (e.g., Clear Skies)."
+        },
+        "filterStyle": {
+          "type": "string",
+          "enum": ["NATURAL", "GOLDEN_FILM", "VINTAGE_35MM", "DUSK_MONO"],
+          "description": "Selected photo grading filter."
+        },
+        "mileMarker": {
+          "type": "number",
+          "description": "Route milepost where the photograph was taken."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when captured (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "caption",
+        "biomeId",
+        "timeOfDayLabel",
+        "weatherLabel",
+        "filterStyle",
+        "mileMarker",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/JourneySave" },
+      "description": "User-scoped road trip save slots storing RV telemetry, world state, and narrative progress."
+    },
+    "/users/{userId}/postcards/{postcardId}": {
+      "schema": { "$ref": "#/entities/JourneyPostcard" },
+      "description": "User-scoped photography mode postcard memories captured along the journey."
+    }
+  }
+}
