@@ -82,6 +82,7 @@ import com.example.ui.theme.TheLastMileTheme
 import com.example.viewmodel.ActiveOverlay
 import com.example.viewmodel.GameViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
@@ -93,12 +94,15 @@ class MainActivity : ComponentActivity() {
         // Must execute before setContent, ViewModels, or any Firebase.ai call
         configureAppCheck(this, intent)
         enableEdgeToEdge()
-        hideSystemBarsForImmersion()
 
         setContent {
             TheLastMileTheme {
                 TheLastMileRoot()
             }
+        }
+
+        window.decorView.post {
+            runCatching { hideSystemBarsForImmersion() }
         }
     }
 
@@ -112,28 +116,55 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun TheLastMileRoot() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    val context = LocalContext.current
+    val firebaseReady = remember(context) {
+        runCatching {
+            FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+        }.getOrDefault(false)
     }
 
-    if (currentUser == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    var currentUser by remember(firebaseReady) {
+        mutableStateOf(
+            if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
+    var localOfflineActive by remember { mutableStateOf(false) }
+
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose { }
+        } else {
+            val authInstance = runCatching { Firebase.auth }.getOrNull()
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            authInstance?.addAuthStateListener(listener)
+            onDispose { authInstance?.removeAuthStateListener(listener) }
+        }
+    }
+
+    if (currentUser == null && !localOfflineActive) {
+        AuthScreen(
+            onAuthSuccess = {
+                currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+            },
+            firebaseAvailable = firebaseReady,
+            onPlayOffline = { localOfflineActive = true }
+        )
     } else {
-        val uid = currentUser!!.uid
+        val uid = currentUser?.uid ?: "local_driver"
         val displayName = currentUser?.displayName?.takeIf { it.isNotBlank() }
             ?: currentUser?.email?.substringBefore("@")
-            ?: "Traveler"
-        key(uid) {
+            ?: if (firebaseReady) "Traveler" else "Local Traveler"
+        key(uid, firebaseReady) {
             AuthenticatedGameHost(
                 userId = uid,
                 userDisplayName = displayName,
-                onSignedOut = { currentUser = null }
+                useCloudRepository = firebaseReady && currentUser != null,
+                onSignedOut = {
+                    currentUser = null
+                    localOfflineActive = false
+                }
             )
         }
     }
@@ -143,19 +174,27 @@ private fun TheLastMileRoot() {
 private fun AuthenticatedGameHost(
     userId: String,
     userDisplayName: String,
+    useCloudRepository: Boolean,
     onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val viewModel: GameViewModel = viewModel(
-        key = userId,
+        key = "${userId}_$useCloudRepository",
         factory = viewModelFactory {
             initializer {
+                val repo = if (useCloudRepository) {
+                    runCatching { JourneyRepository(context.applicationContext) }.getOrNull()
+                } else {
+                    null
+                }
                 GameViewModel(
-                    repository = JourneyRepository(context.applicationContext),
+                    repository = repo,
                     userId = userId
                 )
             }
@@ -259,12 +298,12 @@ private fun AuthenticatedGameHost(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    glViewRef?.onResume()
+                    runCatching { glViewRef?.onResume() }
                     viewModel.onActivityResumed()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.onActivityPaused()
-                    glViewRef?.onPause()
+                    runCatching { glViewRef?.onPause() }
                 }
                 else -> Unit
             }
@@ -346,6 +385,10 @@ private fun AuthenticatedGameHost(
                         renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                         glViewRef = this
                     }
+                },
+                onRelease = { view ->
+                    runCatching { view.onPause() }
+                    if (glViewRef === view) glViewRef = null
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -448,11 +491,15 @@ private fun AuthenticatedGameHost(
                     onNewJourney = { viewModel.startNewJourney() },
                     onOpenSettings = { viewModel.setOverlay(ActiveOverlay.SETTINGS) },
                     onSignOut = {
-                        signOutUser(
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            onSignOutComplete = onSignedOut
-                        )
+                        if (useCloudRepository && credentialManager != null) {
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onSignOutComplete = onSignedOut
+                            )
+                        } else {
+                            onSignedOut()
+                        }
                     }
                 )
             }

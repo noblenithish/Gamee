@@ -65,23 +65,29 @@ import com.example.viewmodel.GameUiState
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    firebaseAvailable: Boolean = true,
+    onPlayOffline: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* Show interactive Sign in with Google button */ },
-            scope = scope
-        )
+    LaunchedEffect(firebaseAvailable) {
+        if (firebaseAvailable && credentialManager != null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = { /* Show interactive Sign in with Google button */ },
+                scope = scope
+            )
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -147,61 +153,89 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Button(
-                    onClick = {
-                        isLoading = true
-                        errorMsg = null
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMsg = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isLoading = false
-                            }
-                        )
-                    },
-                    enabled = !isLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SunsetAmber,
-                        contentColor = MidnightAsphalt
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(52.dp)
-                        .testTag("google_sign_in_button")
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MidnightAsphalt,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Connecting Cloud Save…", style = MaterialTheme.typography.labelLarge)
-                    } else {
+                if (firebaseAvailable && credentialManager != null) {
+                    Button(
+                        onClick = {
+                            isLoading = true
+                            errorMsg = null
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isLoading = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isLoading = false
+                                    errorMsg = msg
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    isLoading = false
+                                }
+                            )
+                        },
+                        enabled = !isLoading,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SunsetAmber,
+                            contentColor = MidnightAsphalt
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("google_sign_in_button")
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MidnightAsphalt,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("Connecting Cloud Save…", style = MaterialTheme.typography.labelLarge)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsCar,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("Sign in with Google", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
+                    Text(
+                        text = "Cloud Save syncs Adrian's journey, journal pages, and postcards across devices.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MutedSand.copy(alpha = 0.8f)
+                    )
+                } else {
+                    Button(
+                        onClick = onPlayOffline,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SunsetAmber,
+                            contentColor = MidnightAsphalt
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("play_offline_button")
+                    ) {
                         Icon(
                             imageVector = Icons.Default.DirectionsCar,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Sign in with Google", style = MaterialTheme.typography.labelLarge)
+                        Text("Drive in Local Mode", style = MaterialTheme.typography.labelLarge)
                     }
-                }
 
-                Text(
-                    text = "Cloud Save syncs Adrian's journey, journal pages, and postcards across devices.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MutedSand.copy(alpha = 0.8f)
-                )
+                    Text(
+                        text = "Cloud Save & Maya AI require Firebase config (app/google-services.json) in the build. You can still drive the full 120-mile road trip locally.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MutedSand.copy(alpha = 0.85f)
+                    )
+                }
 
                 if (errorMsg != null) {
                     Surface(

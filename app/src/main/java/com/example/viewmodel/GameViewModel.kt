@@ -142,7 +142,7 @@ data class GameUiState(
 }
 
 class GameViewModel(
-    private val repository: JourneyRepository,
+    private val repository: JourneyRepository?,
     private val userId: String
 ) : ViewModel() {
 
@@ -153,20 +153,26 @@ class GameViewModel(
     private val _uiState = MutableStateFlow(GameUiState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
-    val postcardsState: StateFlow<List<JourneyPostcard>> = repository.observePostcards(userId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            _uiState.update { it.copy(errorMessage = firestoreError?.message ?: "Unable to sync postcards.") }
-            emit(emptyList())
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+    private val localPostcards = MutableStateFlow<List<JourneyPostcard>>(emptyList())
+
+    val postcardsState: StateFlow<List<JourneyPostcard>> = if (repository != null) {
+        repository.observePostcards(userId)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                _uiState.update { it.copy(errorMessage = firestoreError?.message ?: "Unable to sync postcards.") }
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+    } else {
+        localPostcards.asStateFlow()
+    }
 
     private var physicsState = RvPhysicsState()
     val renderSnapshotRef = AtomicReference(RenderSnapshot())
@@ -202,8 +208,19 @@ class GameViewModel(
     }
 
     private fun observeCloudSave() {
+        val repo = repository
+        if (repo == null) {
+            _uiState.update {
+                it.copy(
+                    hasCloudSave = false,
+                    isLoadingSave = false,
+                    cloudStatusText = "Local Session"
+                )
+            }
+            return
+        }
         viewModelScope.launch {
-            repository.observeJourneySave(userId)
+            repo.observeJourneySave(userId)
                 .map<JourneySave?, Result<JourneySave?>> { Result.success(it) }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -804,7 +821,7 @@ class GameViewModel(
         syncRenderSnapshot()
         NarrativeCatalog.journalEntries.firstOrNull()?.let { startChapterCutscene(it) }
         viewModelScope.launch {
-            repository.resetJourney(currentQuality, currentControl)
+            repository?.resetJourney(currentQuality, currentControl)
         }
     }
 
@@ -1117,8 +1134,25 @@ class GameViewModel(
         val s = _uiState.value
         val title = customTitle.trim().ifBlank { "${s.currentBiome.displayName} · Mile ${"%.1f".format(s.routeMiles)}" }
         val caption = customCaption.trim().ifBlank { "${s.timeOfDayLabel} under ${s.weather.displayName.lowercase()}." }
+        val repo = repository
+        if (repo == null) {
+            val localCard = JourneyPostcard(
+                id = "local_${System.currentTimeMillis()}",
+                userId = userId,
+                title = title,
+                caption = caption,
+                biomeId = s.currentBiome.name,
+                timeOfDayLabel = s.timeOfDayLabel,
+                weatherLabel = s.weather.displayName,
+                filterStyle = s.photoFilter.name,
+                mileMarker = s.routeMiles.toDouble()
+            )
+            localPostcards.update { listOf(localCard) + it }
+            _uiState.update { it.copy(toastMessage = "Postcard saved to session album.") }
+            return
+        }
         viewModelScope.launch {
-            val res = repository.addPostcard(
+            val res = repo.addPostcard(
                 title = title,
                 caption = caption,
                 biome = s.currentBiome,
@@ -1136,8 +1170,13 @@ class GameViewModel(
     }
 
     fun deletePostcard(postcardId: String) {
+        val repo = repository
+        if (repo == null) {
+            localPostcards.update { list -> list.filterNot { it.id == postcardId } }
+            return
+        }
         viewModelScope.launch {
-            repository.deletePostcard(postcardId).onFailure { err ->
+            repo.deletePostcard(postcardId).onFailure { err ->
                 _uiState.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to remove postcard.") }
             }
         }
@@ -1179,6 +1218,13 @@ class GameViewModel(
     }
 
     fun saveJourneyToCloud(silent: Boolean = false) {
+        val repo = repository
+        if (repo == null) {
+            if (!silent) {
+                _uiState.update { it.copy(toastMessage = "Local session active — export ZIP in Settings to keep a copy.") }
+            }
+            return
+        }
         val s = _uiState.value
         val payload = JourneySave(
             userId = userId,
@@ -1203,7 +1249,7 @@ class GameViewModel(
         )
         viewModelScope.launch {
             _uiState.update { it.copy(isSavingToCloud = true) }
-            val result = repository.saveJourney(payload)
+            val result = repo.saveJourney(payload)
             result.onSuccess {
                 _uiState.update {
                     it.copy(

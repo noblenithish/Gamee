@@ -521,10 +521,12 @@ class World3DRenderer(
         GLES20.glUniform1f(skyTimeLoc, worldClock)
         GLES20.glUniform1f(skyCloudCoverLoc, cloudCover)
 
-        GLES20.glEnableVertexAttribArray(skyPosLoc)
-        GLES20.glVertexAttribPointer(skyPosLoc, 2, GLES20.GL_FLOAT, false, 0, skyQuadBuffer)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(skyPosLoc)
+        if (skyPosLoc >= 0) {
+            GLES20.glEnableVertexAttribArray(skyPosLoc)
+            GLES20.glVertexAttribPointer(skyPosLoc, 2, GLES20.GL_FLOAT, false, 0, skyQuadBuffer)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(skyPosLoc)
+        }
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
@@ -859,28 +861,33 @@ class World3DRenderer(
 
     private fun bindVertexAttributes(buffer: FloatBuffer) {
         val stride = FLOATS_PER_VERTEX * 4
-        buffer.position(0)
-        GLES20.glEnableVertexAttribArray(aPosLoc)
-        GLES20.glVertexAttribPointer(aPosLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
-
-        buffer.position(3)
-        GLES20.glEnableVertexAttribArray(aNormalLoc)
-        GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
-
-        buffer.position(6)
-        GLES20.glEnableVertexAttribArray(aUvLoc)
-        GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, stride, buffer)
-
-        buffer.position(8)
-        GLES20.glEnableVertexAttribArray(aColorLoc)
-        GLES20.glVertexAttribPointer(aColorLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        if (aPosLoc >= 0) {
+            buffer.position(0)
+            GLES20.glEnableVertexAttribArray(aPosLoc)
+            GLES20.glVertexAttribPointer(aPosLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        }
+        if (aNormalLoc >= 0) {
+            buffer.position(3)
+            GLES20.glEnableVertexAttribArray(aNormalLoc)
+            GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        }
+        if (aUvLoc >= 0) {
+            buffer.position(6)
+            GLES20.glEnableVertexAttribArray(aUvLoc)
+            GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, stride, buffer)
+        }
+        if (aColorLoc >= 0) {
+            buffer.position(8)
+            GLES20.glEnableVertexAttribArray(aColorLoc)
+            GLES20.glVertexAttribPointer(aColorLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        }
     }
 
     private fun unbindVertexAttributes() {
-        GLES20.glDisableVertexAttribArray(aPosLoc)
-        GLES20.glDisableVertexAttribArray(aNormalLoc)
-        GLES20.glDisableVertexAttribArray(aUvLoc)
-        GLES20.glDisableVertexAttribArray(aColorLoc)
+        if (aPosLoc >= 0) GLES20.glDisableVertexAttribArray(aPosLoc)
+        if (aNormalLoc >= 0) GLES20.glDisableVertexAttribArray(aNormalLoc)
+        if (aUvLoc >= 0) GLES20.glDisableVertexAttribArray(aUvLoc)
+        if (aColorLoc >= 0) GLES20.glDisableVertexAttribArray(aColorLoc)
     }
 
     private fun allocateFloatBuffer(floatCount: Int): FloatBuffer =
@@ -1084,7 +1091,8 @@ class World3DRenderer(
             void main() {
                 vec4 worldPos = uModel * vec4(aPos, 1.0);
                 vWorldPos = worldPos.xyz;
-                vNormal = normalize(mat3(uModel) * aNormal);
+                vec3 transformedNormal = (uModel * vec4(aNormal, 0.0)).xyz;
+                vNormal = length(transformedNormal) > 0.0001 ? normalize(transformedNormal) : vec3(0.0, 1.0, 0.0);
                 vUv = aUv;
                 vColor = aColor;
                 gl_Position = uMVP * vec4(aPos, 1.0);
@@ -1128,15 +1136,15 @@ class World3DRenderer(
                 vec3 hemiAmb = mix(uAmbientColor * 0.72, uAmbientColor * 1.15, hemi);
 
                 // Blinn-Phong specular + Fresnel sky reflection for glass, wet road & water
-                float spec = pow(max(dot(n, h), 0.0), uShininess) * uSpecStrength;
-                float fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0) * uReflectStrength;
+                float spec = pow(max(dot(n, h), 0.0001), max(uShininess, 1.0)) * uSpecStrength;
+                float fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0001), 3.0) * uReflectStrength;
 
                 vec3 lit = albedo * (hemiAmb + uLightColor * (diff * 0.68 + wrapDiff * 0.32))
                          + uLightColor * spec
                          + uSkyBounce * fresnel;
 
                 float dist = length(vWorldPos - uCamPos);
-                float fogFactor = clamp(1.0 - exp(-pow(dist * uFogDensity, 1.65)), 0.0, 1.0);
+                float fogFactor = clamp(1.0 - exp(-pow(max(dist * uFogDensity, 0.0001), 1.65)), 0.0, 1.0);
                 vec3 finalColor = mix(lit, uFogColor, fogFactor);
 
                 if (uFilterMode == 1) {
@@ -1201,7 +1209,7 @@ class World3DRenderer(
 
             void main() {
                 float h = clamp((vUv.y - 0.34) / 0.66, 0.0, 1.0);
-                vec3 sky = mix(uHorizon, uZenith, pow(h, 0.66));
+                vec3 sky = mix(uHorizon, uZenith, pow(max(h, 0.0001), 0.66));
 
                 // Sun / Moon disc & warm atmospheric scatter halo
                 vec2 aspectUv = vec2(vUv.x * 1.75, vUv.y);
